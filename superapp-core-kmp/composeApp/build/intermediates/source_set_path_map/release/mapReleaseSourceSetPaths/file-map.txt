@@ -1,0 +1,10 @@
+chr.liverpool.superappcore.composeApp-startup-runtime-1.2.0-0 /Users/CHERNANDER13/.gradle/caches/9.3.1/transforms/8d4e3896c026b3c3bf12ea5cbef7aad0/transformed/startup-runtime-1.2.0/res
+chr.liverpool.superappcore.composeApp-security-crypto-1.1.0-1 /Users/CHERNANDER13/.gradle/caches/9.3.1/transforms/b77fc70d756cf740d84e72f41be98923/transformed/security-crypto-1.1.0/res
+chr.liverpool.superappcore.composeApp-pngs-2 /Users/CHERNANDER13/AndroidStudioProjects/SuperAppCore/superapp-core-kmp/composeApp/build/generated/res/pngs/release
+chr.liverpool.superappcore.composeApp-resValues-3 /Users/CHERNANDER13/AndroidStudioProjects/SuperAppCore/superapp-core-kmp/composeApp/build/generated/res/resValues/release
+chr.liverpool.superappcore.composeApp-mergeReleaseResources-4 /Users/CHERNANDER13/AndroidStudioProjects/SuperAppCore/superapp-core-kmp/composeApp/build/intermediates/incremental/release/mergeReleaseResources/merged.dir
+chr.liverpool.superappcore.composeApp-mergeReleaseResources-5 /Users/CHERNANDER13/AndroidStudioProjects/SuperAppCore/superapp-core-kmp/composeApp/build/intermediates/incremental/release/mergeReleaseResources/stripped.dir
+chr.liverpool.superappcore.composeApp-release-6 /Users/CHERNANDER13/AndroidStudioProjects/SuperAppCore/superapp-core-kmp/composeApp/build/intermediates/merged_res/release/mergeReleaseResources
+chr.liverpool.superappcore.composeApp-androidMain-7 /Users/CHERNANDER13/AndroidStudioProjects/SuperAppCore/superapp-core-kmp/composeApp/src/androidMain/res
+chr.liverpool.superappcore.composeApp-main-8 /Users/CHERNANDER13/AndroidStudioProjects/SuperAppCore/superapp-core-kmp/composeApp/src/main/res
+chr.liverpool.superappcore.composeApp-release-9 /Users/CHERNANDER13/AndroidStudioProjects/SuperAppCore/superapp-core-kmp/composeApp/src/release/res

@@ -1,56 +1,41 @@
+# IDEs (raíz)
+.gradle/
+.idea/
+.kotlin/
+.DS_Store
 *.iml
-.kotlin
-.gradle
-**/build/
-xcuserdata
-!src/**/build/
-local.properties
-.idea
-.DS_Store
-captures
-.externalNativeBuild
-.cxx
-*.xcodeproj/*
-!*.xcodeproj/project.pbxproj
-!*.xcodeproj/xcshareddata/
-!*.xcodeproj/project.xcworkspace/
-!*.xcworkspace/contents.xcworkspacedata
-**/xcshareddata/WorkspaceSettings.xcsettings
-node_modules/
 
-# Archivos sensibles (NO commitear)
-keystore.properties
-*.keystore
-*.jks
+# Build outputs de cada proyecto
+superapp-core-kmp/build/
+superapp-core-kmp/.gradle/
+superapp-core-kmp/.idea/
+superapp-core-kmp/.kotlin/
+superapp-compose/build/
+superapp-compose/.gradle/
+superapp-compose/.idea/
+superapp-compose/app/build/
+superapp-swiftui/DerivedData/
+superapp-swiftui/build/
 
-# Flutter/AAR
-flutter_*/
-*.aar
+# Gradle
+**/local.properties
+**/.gradle/
 
-# Generated files
-*.log
-*.hprof
+# Kotlin
+**/*.class
+**/*.jar
+**/*.kotlin_module
 
-# macOS
-.DS_Store
-.AppleDouble
-.LSOverride
+# Android
+**/captures/
+**/.externalNativeBuild/
+**/.cxx/
 
-# Thumbnails
-._*
+# iOS
+**/xcuserdata/
+**/*.xcworkspace/xcuserdata/
+**/.swiftpm/
+**/Pods/
 
-# Files that might appear in the root of a volume
-.DocumentRevisions-V100
-.fseventsd
-.Spotlight-V100
-.TemporaryItems
-.Trashes
-.VolumeIcon.icns
-.com.apple.timemachine.donotpresent
-
-# Directories potentially created on remote AFP share
-.AppleDB
-.AppleDesktop
-Network Trash Folder
-Temporary Items
-.apdisk
+# Logs
+**/*.log

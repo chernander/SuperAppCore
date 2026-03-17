@@ -2,9 +2,9 @@
 
 ## 📋 Información del Proyecto
 
-**Versión del Plan:** 1.1  
+**Versión del Plan:** 2.0  
 **Fecha de Creación:** 11-marzo-2026  
-**Última Actualización:** 14-marzo-2026  
+**Última Actualización:** 16-marzo-2026  
 **Estado:** 🟢 En Desarrollo Activo
 
 ---
@@ -12,904 +12,1390 @@
 ## 🎯 Visión General
 
 ### Objetivo Principal
-Crear una aplicación híbrida usando Kotlin Multiplatform (KMP) que integre módulos Flutter existentes mediante Method Channels, donde:
-- **KMP** maneja la lógica de negocio compartida (networking, storage, sesión)
-- **Compose (Android)** maneja la UI nativa
-- **SwiftUI (iOS)** manejará la UI nativa (futuro)
-- **Flutter Modules** se integran como pantallas completas que comparten secure storage
+Migrar progresivamente una aplicación Flutter existente hacia una arquitectura híbrida basada en **Kotlin Multiplatform (KMP)**, manteniendo la modularidad actual mediante:
 
-### Alcance Inicial
-- ✅ Arquitectura KMP con Clean Architecture
-- ✅ Integración de módulo Flutter Login (existente)
-- ✅ Pantalla Home nativa con grid de módulos (estático por ahora)
-- ✅ Navegación entre nativo y Flutter
-- ✅ Gestión de sesión (implementar al final)
-- ✅ Testing unitario desde el inicio
-- ✅ Documentación completa del proyecto
+- **KMP (SuperAppCore)**: Lógica de negocio compartida (domain + data) para Android, iOS y Web
+- **UI Nativa por plataforma**: Compose (Android), SwiftUI (iOS), React/Next.js (Web)
+- **Módulos independientes**: Cada módulo (login, pagos, etc.) vive en su propio repositorio
+- **Bridge temporal con Flutter**: Integración de módulos Flutter existentes vía Method Channels durante la migración
+- **Secure Storage compartido**: Tokens accesibles tanto desde KMP como desde módulos Flutter
+
+### Contexto del Proyecto
+**Situación actual (Flutter):**
+- Super App monolítica en Flutter con módulos separados (paquetes Flutter)
+- Cada módulo: Clean Architecture + Feature First + Riverpod
+- Módulos independientes: login, pagos, transferencias, etc.
+- Comunicación vía Secure Storage (tokens compartidos)
+
+**Objetivo de migración:**
+- Core KMP exporta lógica (AAR/XCFramework/JS) → consumido por UIs nativas
+- Módulos se migran progresivamente: Flutter → KMP core + UIs nativas
+- Super App solo maneja Home, navegación y gestión de sesión global
+
+### Alcance de este Repositorio (SuperAppCore)
+✅ **Incluye:**
+- `superapp-core-kmp/`: Lógica compartida (domain + data + core infra)
+- `superapp-compose/`: App Android nativa (Compose)
+- `superapp-swiftui/`: Proyecto iOS nativo (SwiftUI)
+- Bridge temporal para módulos Flutter (Method Channels)
+- Gestión de sesión y Secure Storage compartido
+
+❌ **NO incluye (viven en repos separados):**
+- Módulos individuales (login, pagos, etc.) → cada uno su propio repo
+- App Web → repo separado que consume `superapp-core.js`
 
 ### Fuera de Alcance (por ahora)
 - ❌ Testing de integración
-- ❌ Grid dinámico de módulos (se hará después)
-- ❌ Otros módulos Flutter además de Login
+- ❌ Grid dinámico de módulos (hardcodeado inicialmente)
+- ❌ Más de un módulo Flutter (solo Login para POC)
 - ❌ Implementación completa de iOS (solo configuración base)
+
+---
+
+## 🏗️ Arquitectura del Proyecto
+
+### Estructura de Repositorios
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  Repo: SuperAppCore (este repo - monorepo)                 │
+│                                                             │
+│  ┌────────────────────────────────────────────────────┐    │
+│  │  superapp-core-kmp/  (KMP - solo lógica)          │    │
+│  │  ├── commonMain/  (domain + data + core)          │    │
+│  │  ├── androidMain/ (actual implementations)        │    │
+│  │  ├── iosMain/     (actual implementations)        │    │
+│  │  └── jsMain/      (actual implementations)        │    │
+│  └────────────────────────────────────────────────────┘    │
+│                                                             │
+│  ┌────────────────────────────────────────────────────┐    │
+│  │  superapp-compose/  (UI Android - Compose)        │    │
+│  │  └── app/                                         │    │
+│  └────────────────────────────────────────────────────┘    │
+│                                                             │
+│  ┌────────────────────────────────────────────────────┐    │
+│  │  superapp-swiftui/  (UI iOS - SwiftUI)           │    │
+│  │  └── SuperApp.xcodeproj                          │    │
+│  └────────────────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────┐
+│  Repo: login-module-kmp (separado)                         │
+│  └── login-core-kmp/  (domain + data del login)           │
+└─────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────┐
+│  Repo: superapp-web (separado)                             │
+│  └── Consume superapp-core.js (lógica KMP compilada a JS) │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Exports de SuperAppCore
+
+**`superapp-core-kmp/` genera:**
+- **Android:** `superapp-core.aar` → usado por `superapp-compose/`
+- **iOS:** `SuperAppCore.xcframework` → usado por `superapp-swiftui/`
+- **Web:** `superapp-core.js` → usado por `superapp-web` (repo separado)
 
 ---
 
 ## 🏗️ Decisiones Arquitectónicas
 
-### 1. Estructura de Carpetas: Feature-First
+### 1. Monorepo con 3 Proyectos Independientes
+**Decisión:** Un repositorio con 3 carpetas principales, cada una con su propia configuración
+
+**Estructura:**
+```
+SuperAppCore/
+├── superapp-core-kmp/      (Proyecto Gradle KMP)
+├── superapp-compose/       (Proyecto Gradle Android)
+└── superapp-swiftui/       (Proyecto Xcode)
+```
+
+**Razón:**
+- Mantiene proyectos relacionados juntos
+- Cada uno es independiente (tiene su propio `gradle/`, `settings.gradle.kts`, etc.)
+- Fácil sincronización durante desarrollo
+- Android consume KMP vía composite build o Maven local
+- iOS consume KMP vía XCFramework
+
+### 2. Estructura KMP: Feature-First
 **Decisión:** Usar estructura feature-first en lugar de layer-first  
-**Razón:** Mejor escalabilidad cuando el proyecto crezca con múltiples módulos
+**Razón:** Escalabilidad cuando el proyecto crezca
 
 ```
-composeApp/src/
-├── commonMain/kotlin/chr/liverpool/superappcore/
-│   ├── core/           # Código compartido base
-│   │   ├── di/         # Inyección de dependencias
-│   │   ├── network/    # HTTP client
-│   │   ├── storage/    # Secure storage
-│   │   ├── models/     # DTOs compartidos
-│   │   └── utils/      # Utilidades
-│   └── features/       # Features por dominio
-│       ├── session/    # Gestión de sesión
-│       ├── home/       # Pantalla principal
-│       └── modules/    # Acceso a módulos
-├── androidMain/        # Código específico Android
-└── iosMain/            # Código específico iOS
+superapp-core-kmp/src/
+├── commonMain/
+│   ├── core/              # Infraestructura compartida
+│   │   ├── storage/       # SecureStorage (expect/actual)
+│   │   ├── network/       # ApiClient (Ktor)
+│   │   ├── models/        # Result, AppError
+│   │   ├── utils/         # Constants, Extensions
+│   │   └── di/            # Koin modules
+│   └── features/          # Features por dominio
+│       ├── session/       # Gestión de sesión global
+│       │   ├── domain/
+│       │   └── data/
+│       └── home/          # Home (si tiene lógica)
+│           └── domain/
+├── androidMain/           # Solo actual implementations
+├── iosMain/               # Solo actual implementations
+└── jsMain/                # Solo actual implementations
 ```
 
-### 2. Inyección de Dependencias: Koin
+### 3. Separación UI/Lógica
+**Decisión:** Lógica en KMP, UI en proyectos nativos separados
+
+**SuperAppCore KMP exporta:**
+- Domain layer (UseCases, Repository interfaces, Models)
+- Data layer (Repository implementations, API clients)
+- Core infra (SecureStorage, networking)
+
+**Apps nativas consumen:**
+- `superapp-compose/`: UI Compose + ViewModels + consume AAR
+- `superapp-swiftui/`: UI SwiftUI + ViewModels + consume XCFramework
+
+### 4. Inyección de Dependencias: Koin
 **Decisión:** Usar Koin en lugar de Dagger/Hilt  
 **Razones:**
-- Funciona nativamente con KMP
-- DSL más simple y legible
-- No requiere generación de código
-- Mejor para enseñanza y documentación
+- Soporte nativo KMP
+- DSL simple y legible
+- Sin generación de código
+- Mejor para aprendizaje
 
-### 3. Networking: Ktor Client
+### 5. Networking: Ktor Client
 **Decisión:** Usar Ktor en lugar de Retrofit  
 **Razones:**
-- Soporte nativo KMP
+- Multiplataforma nativo
 - Coroutines first
-- Cliente multiplataforma real
+- Funciona en Android, iOS, JS
 
-### 4. Storage: Expect/Actual Pattern
-**Decisión:** Implementar SecureStorage con expect/actual  
-**Android:** EncryptedSharedPreferences  
+### 6. Storage: Expect/Actual Pattern
+**Decisión:** `SecureStorage` con expect/actual  
+**Android:** `EncryptedSharedPreferences`  
 **iOS:** Keychain  
-**Razón:** Los módulos Flutter deben poder leer el mismo storage
+**Web:** `localStorage` cifrado (o backend session)
 
-### 5. Navegación: Nativa por Plataforma
-**Android:** Intents entre Activities (nativo + Flutter)  
-**iOS:** SwiftUI NavigationStack (futuro)  
-**Razón:** Cada plataforma maneja su propia navegación
+**Razón crítica:** Módulos Flutter deben poder leer los mismos tokens (mismo alias/keychain group)
 
-### 6. Testing: Unitario desde el Inicio
-**Decisión:** Implementar tests unitarios junto con cada componente  
+### 7. Módulos Flutter (temporal)
+**Decisión:** Integración vía Method Channels como bridge durante migración  
+**Android:** `FlutterActivity` + `MethodChannel`  
+**iOS:** `FlutterViewController` + `MethodChannel`
+
+**Flujo:**
+1. Usuario hace login en módulo Flutter
+2. Flutter envía `{ jwt, email, password }` vía Method Channel
+3. SuperAppCore guarda en SecureStorage (KMP)
+4. Otros módulos leen tokens del mismo storage
+
+### 8. Testing: Unitario desde el Inicio
+**Decisión:** Tests obligatorios junto con cada componente  
 **Herramientas:** Mockk, Turbine, Kotlin Test  
-**Razón:** Aprender testing correctamente desde el principio
+**Cobertura objetivo:** 80%+ en core, 90%+ en usecases
 
 ---
 
 ## 📦 Stack Tecnológico
 
 ### Lenguajes
-- Kotlin 1.9.x (compatible con Flutter 3.32.4)
-- Java (Android)
-- Swift (iOS - futuro)
-- Dart (Flutter modules)
+- Kotlin 2.0.x (KMP)
+- Kotlin (Android app)
+- Swift (iOS app)
+- Dart (Flutter modules - temporal)
 
 ### Frameworks y Librerías
 
 #### KMP Core
-- `Kotlin Multiplatform`: 1.9.x
-- `Kotlinx Coroutines`: 1.7.x
-- `Kotlinx Serialization`: 1.6.x
+- `Kotlin Multiplatform`: 2.0.x
+- `Kotlinx Coroutines`: 1.10.x
+- `Kotlinx Serialization`: 1.8.x
 
 #### Networking
-- `Ktor Client`: 2.3.x
+- `Ktor Client`: 3.0.x
   - Core
   - Android Engine
-  - iOS Engine
+  - iOS Engine (Darwin)
+  - JS Engine
   - Content Negotiation
   - Serialization
 
 #### Storage
-- `DataStore Preferences`: 1.1.x (KMP)
-- `EncryptedSharedPreferences`: (Android)
+- `EncryptedSharedPreferences`: 1.1.x (Android)
 - Keychain wrapper (iOS)
+- `localStorage` (Web - futuro)
 
 #### Inyección de Dependencias
 - `Koin Core`: 4.0.x
 - `Koin Android`: 4.0.x
 - `Koin Compose`: 4.0.x
 
-#### UI
-- `Compose BOM`: 2024.x
+#### UI (Android App)
+- `Compose Multiplatform`: 1.10.x
 - `Material3`: latest
 - `Navigation Compose`: latest
+- `Lifecycle ViewModel Compose`: latest
 
 #### Testing
 - `Mockk`: 1.13.x
-- `Turbine`: 1.0.x
+- `Turbine`: 1.2.x
 - `Kotlin Test`: incluido en KMP
-- `Coroutines Test`: 1.7.x
+- `Coroutines Test`: 1.10.x
 
-#### Flutter
+#### Flutter (temporal)
 - `Flutter SDK`: 3.32.4
-- Method Channels para comunicación
+- Method Channels para comunicación nativo ↔ Flutter
 
 ---
 
-## 📁 Estructura Detallada del Proyecto
+## 📁 Estructura Detallada del Repositorio
 
 ```
-superappcore/
-├── composeApp/
+SuperAppCore/  (repositorio monorepo)
+│
+├── superapp-core-kmp/                          # Proyecto 1: KMP (independiente)
 │   ├── src/
 │   │   ├── commonMain/kotlin/chr/liverpool/superappcore/
 │   │   │   ├── core/
-│   │   │   │   ├── di/
-│   │   │   │   │   └── AppModule.kt           # Configuración Koin compartida
-│   │   │   │   ├── network/
-│   │   │   │   │   ├── ApiClient.kt           # Ktor client base
-│   │   │   │   │   └── ApiConfig.kt           # URLs, timeouts
 │   │   │   │   ├── storage/
-│   │   │   │   │   ├── SecureStorage.kt       # Interface expect/actual
-│   │   │   │   │   └── PreferencesManager.kt  # DataStore wrapper
+│   │   │   │   │   └── SecureStorage.kt        # expect class
+│   │   │   │   ├── network/
+│   │   │   │   │   ├── ApiClient.kt
+│   │   │   │   │   └── ApiConfig.kt
 │   │   │   │   ├── models/
-│   │   │   │   │   ├── Result.kt              # Sealed class para respuestas
-│   │   │   │   │   └── NetworkError.kt        # Errores de red
-│   │   │   │   └── utils/
-│   │   │   │       └── Logger.kt              # Logging multiplataforma
+│   │   │   │   │   ├── Result.kt               # sealed class
+│   │   │   │   │   └── AppError.kt             # sealed class
+│   │   │   │   ├── utils/
+│   │   │   │   │   ├── Constants.kt
+│   │   │   │   │   └── Extensions.kt
+│   │   │   │   └── di/
+│   │   │   │       └── AppModule.kt            # Koin module
 │   │   │   │
 │   │   │   └── features/
-│   │   │       ├── session/
-│   │   │       │   ├── domain/
-│   │   │       │   │   ├── models/
-│   │   │       │   │   │   ├── Session.kt
-│   │   │       │   │   │   └── User.kt
-│   │   │       │   │   ├── repository/
-│   │   │       │   │   │   └── SessionRepository.kt
-│   │   │       │   │   └── usecases/
-│   │   │       │   │       ├── SaveSessionUseCase.kt
-│   │   │       │   │       ├── CheckSessionUseCase.kt
-│   │   │       │   │       ├── GetModuleTokenUseCase.kt
-│   │   │       │   │       └── ClearSessionUseCase.kt
-│   │   │       │   └── data/
-│   │   │       │       └── SessionRepositoryImpl.kt
-│   │   │       │
-│   │   │       ├── home/
-│   │   │       │   └── domain/
-│   │   │       │       └── models/
-│   │   │       │           └── FlutterModule.kt
-│   │   │       │
-│   │   │       └── modules/
-│   │   │           └── domain/
-│   │   │               └── models/
-│   │   │                   └── ModuleToken.kt
+│   │   │       └── session/
+│   │   │           ├── domain/
+│   │   │           │   ├── models/
+│   │   │           │   │   ├── Session.kt
+│   │   │           │   │   └── User.kt
+│   │   │           │   ├── repository/
+│   │   │           │   │   └── SessionRepository.kt
+│   │   │           │   └── usecases/
+│   │   │           │       ├── SaveSessionUseCase.kt
+│   │   │           │       ├── GetSessionUseCase.kt
+│   │   │           │       └── ClearSessionUseCase.kt
+│   │   │           └── data/
+│   │   │               └── SessionRepositoryImpl.kt
 │   │   │
 │   │   ├── commonTest/kotlin/chr/liverpool/superappcore/
 │   │   │   ├── core/
-│   │   │   │   ├── network/
-│   │   │   │   │   └── ApiClientTest.kt
-│   │   │   │   └── models/
-│   │   │   │       └── ResultTest.kt
+│   │   │   │   ├── models/
+│   │   │   │   │   └── ResultTest.kt
+│   │   │   │   └── network/
+│   │   │   │       └── ApiClientTest.kt
 │   │   │   └── features/
 │   │   │       └── session/
 │   │   │           └── usecases/
 │   │   │               └── SaveSessionUseCaseTest.kt
 │   │   │
 │   │   ├── androidMain/kotlin/chr/liverpool/superappcore/
-│   │   │   ├── SuperAppCoreApplication.kt     # Application custom
-│   │   │   ├── MainActivity.kt                # Entry point
-│   │   │   ├── core/
-│   │   │   │   ├── di/
-│   │   │   │   │   └── AndroidModule.kt       # DI específico Android
-│   │   │   │   └── storage/
-│   │   │   │       └── AndroidSecureStorage.kt
-│   │   │   │
-│   │   │   ├── flutter/
-│   │   │   │   ├── FlutterEngineManager.kt    # Singleton para engine cache
-│   │   │   │   ├── LoginFlutterActivity.kt    # Activity del módulo login
-│   │   │   │   └── ModuleFlutterActivity.kt   # Activity genérica
-│   │   │   │
-│   │   │   └── features/
-│   │   │       ├── splash/
-│   │   │       │   └── SplashScreen.kt
-│   │   │       └── home/
-│   │   │           ├── HomeScreen.kt
-│   │   │           ├── HomeViewModel.kt
-│   │   │           └── components/
-│   │   │               └── BottomNavigationBar.kt
+│   │   │   └── core/
+│   │   │       └── storage/
+│   │   │           └── AndroidSecureStorage.kt  # actual class
 │   │   │
-│   │   └── iosMain/kotlin/chr/liverpool/superappcore/
-│   │       ├── core/
-│   │       │   ├── di/
-│   │       │   │   └── IOSKoinHelper.kt       # Helper para inicializar Koin
-│   │       │   └── storage/
-│   │       │       └── IOSSecureStorage.kt
-│   │       └── MainViewController.kt          # Entry point iOS
+│   │   ├── iosMain/kotlin/chr/liverpool/superappcore/
+│   │   │   └── core/
+│   │   │       └── storage/
+│   │   │           └── IOSSecureStorage.kt      # actual class
+│   │   │
+│   │   └── jsMain/kotlin/chr/liverpool/superappcore/
+│   │       └── core/
+│   │           └── storage/
+│   │               └── WebSecureStorage.kt      # actual class
 │   │
-│   └── build.gradle.kts
+│   ├── gradle/
+│   │   ├── wrapper/
+│   │   │   └── gradle-wrapper.properties
+│   │   └── libs.versions.toml
+│   │
+│   ├── build.gradle.kts
+│   ├── settings.gradle.kts
+│   ├── gradle.properties
+│   ├── gradlew
+│   ├── gradlew.bat
+│   └── .gitignore
+│
+├── superapp-compose/                           # Proyecto 2: Android Compose (independiente)
+│   ├── app/
+│   │   ├── src/main/
+│   │   │   ├── kotlin/chr/liverpool/superapp/
+│   │   │   │   ├── SuperAppApplication.kt
+│   │   │   │   ├── MainActivity.kt
+│   │   │   │   │
+│   │   │   │   ├── flutter/
+│   │   │   │   │   ├── FlutterEngineManager.kt
+│   │   │   │   │   └── LoginFlutterActivity.kt
+│   │   │   │   │
+│   │   │   │   └── features/
+│   │   │   │       ├── splash/
+│   │   │   │       │   └── SplashScreen.kt
+│   │   │   │       └── home/
+│   │   │   │           ├── HomeScreen.kt
+│   │   │   │           └── HomeViewModel.kt
+│   │   │   │
+│   │   │   ├── res/
+│   │   │   └── AndroidManifest.xml
+│   │   │
+│   │   └── build.gradle.kts
+│   │
+│   ├── gradle/
+│   │   ├── wrapper/
+│   │   │   └── gradle-wrapper.properties
+│   │   └── libs.versions.toml
+│   │
+│   ├── build.gradle.kts
+│   ├── settings.gradle.kts
+│   ├── gradle.properties
+│   ├── gradlew
+│   ├── gradlew.bat
+│   └── .gitignore
+│
+├── superapp-swiftui/                           # Proyecto 3: iOS SwiftUI (independiente)
+│   ├── SuperApp.xcodeproj/
+│   ├── SuperApp/
+│   │   ├── App/
+│   │   │   └── SuperAppApp.swift
+│   │   ├── Features/
+│   │   │   └── Home/
+│   │   │       ├── HomeView.swift
+│   │   │       └── HomeViewModel.swift
+│   │   └── Frameworks/
+│   │       └── SuperAppCore.xcframework        # Framework KMP
+│   │
+│   ├── Podfile (o Package.swift si usas SPM)
+│   └── .gitignore
 │
 ├── docs/
-│   ├── ARCHITECTURE.md                        # Explicación de Clean Architecture
-│   ├── FLUTTER_INTEGRATION.md                 # Guía de integración Flutter
-│   ├── SETUP.md                               # Setup inicial del proyecto
-│   └── KOIN_GUIDE.md                          # Tutorial de Koin
+│   ├── ARCHITECTURE.md
+│   ├── FLUTTER_INTEGRATION.md
+│   ├── SETUP.md
+│   └── KOIN_GUIDE.md
 │
-├── gradle/
-│   └── libs.versions.toml
-│
-└── PROJECT_PLAN.md                            # Este archivo
+├── .gitignore                                  # Gitignore global del repo
+├── PROJECT_PLAN.md                             # Este archivo
+└── README.md
 ```
 
 ---
 
-## 🚀 Steps de Implementación
+## 🚀 Fases de Implementación
 
-### ✅ Step 1: Estructura de Carpetas + Documentación Base [COMPLETADO]
+### 📊 FASE 1: Proof of Concept (POC) - Integración Flutter 🎯
 
-**Objetivo:** Crear la estructura completa de carpetas y documentos base
+**Objetivo:** Demostrar que la integración Flutter + KMP funciona en **2-3 horas**
 
-**Estado:** ✅ COMPLETADO (14-marzo-2026)
+**Alcance mínimo:**
+- SecureStorage básico (KMP)
+- SaveSessionUseCase básico
+- Home Android básico (Compose)
+- Módulo Flutter Login integrado
+- Method Channel funcionando
+- Guardar JWT en SecureStorage
 
-**Tareas:**
-- [x] Crear estructura de carpetas en `commonMain/`
-  - [x] `core/di/`
-  - [x] `core/network/`
-  - [x] `core/storage/`
-  - [x] `core/models/`
-  - [x] `core/utils/`
-  - [x] `features/session/domain/models/`
-  - [x] `features/session/domain/repository/`
-  - [x] `features/session/domain/usecases/`
-  - [x] `features/session/data/`
-  - [x] `features/home/domain/models/`
-  - [x] `features/modules/domain/models/`
-
-- [x] Crear estructura en `androidMain/`
-  - [x] `core/di/`
-  - [x] `core/storage/`
-  - [x] `flutter/`
-  - [x] `features/splash/`
-  - [x] `features/home/`
-  - [x] `features/home/components/`
-
-- [x] Crear estructura en `iosMain/`
-  - [x] `core/di/`
-  - [x] `core/storage/`
-
-- [x] Crear carpeta `commonTest/` con estructura espejo
-  - [x] `core/network/`
-  - [x] `core/models/`
-  - [x] `features/session/usecases/`
-
-- [x] Crear carpeta `docs/` en raíz con archivos:
-  - [x] `ARCHITECTURE.md` - Explicación de Clean Architecture y capas (completo con ejemplos)
-  - [x] `FLUTTER_INTEGRATION.md` - Cómo agregar AAR y configurar Method Channels (completo)
-  - [x] `SETUP.md` - Instrucciones de setup inicial (completo)
-  - [x] `KOIN_GUIDE.md` - Tutorial de Koin con ejemplos (completo y detallado)
-
-**Entregables:**
-- ✅ Estructura completa de carpetas creada
-- ✅ 4 archivos de documentación con contenido completo y detallado
-
-**Criterios de Aceptación:**
-- ✅ Todas las carpetas existen y están correctamente organizadas
-- ✅ Cada documento tiene contenido completo con ejemplos y explicaciones
+**Resultado esperado:** Login Flutter → Guardar token → Home nativo Android
 
 ---
 
-### ✅ Step 2: Configurar Dependencias [COMPLETADO]
+#### Step 1.1: SecureStorage Básico (30 min) ⚡
 
-**Objetivo:** Configurar todas las dependencias necesarias en Gradle
-
-**Estado:** ✅ COMPLETADO (14-marzo-2026)
+**Objetivo:** Implementar SecureStorage mínimo funcional para guardar tokens
 
 **Tareas:**
-- [x] Actualizar `gradle/libs.versions.toml`:
-  - [x] Agregar versiones de Koin (4.0.1 / 4.0.1 para compose)
-  - [x] Agregar versiones de Ktor (3.0.3)
-  - [x] Agregar versiones de Kotlinx Serialization (1.8.0)
-  - [x] Agregar versiones de Kotlinx Coroutines (1.10.1)
-  - [x] Agregar versiones de Kotlinx DateTime (0.6.2)
-  - [x] Agregar versiones de AndroidX Security (1.1.0-alpha06)
-  - [x] Agregar versiones de Mockk (1.13.13)
-  - [x] Agregar versiones de Turbine (1.2.0)
-  - [x] Agregar versiones de Coroutines Test (1.10.1)
+- [ ] Crear `superapp-core-kmp/src/commonMain/.../core/storage/SecureStorage.kt` (expect):
+  ```kotlin
+  expect class SecureStorage {
+      suspend fun save(key: String, value: String)
+      suspend fun get(key: String): String?
+      suspend fun remove(key: String)
+  }
+  ```
 
-- [x] Actualizar `composeApp/build.gradle.kts`:
-  - [x] Agregar plugin `kotlinx-serialization`
-  - [x] Configurar targets iOS (iosX64, iosArm64, iosSimulatorArm64)
-  - [x] Configurar binaries framework para iOS
-  - [x] Configurar `sourceSets`:
-    - [x] `commonMain` con dependencias compartidas (Koin, Ktor, Kotlinx)
-    - [x] `androidMain` con dependencias Android (Koin Android, Security, etc.)
-    - [x] `iosMain` con dependencias iOS (Ktor Darwin)
-    - [x] `commonTest` con dependencias de testing (Mockk, Turbine, Coroutines Test)
-    - [x] `androidUnitTest` con dependencias de testing Android
-
-**Entregables:**
-- ✅ `libs.versions.toml` actualizado con todas las versiones organizadas por sección
-- ✅ `build.gradle.kts` configurado con sourceSets y dependencias completas
-- ✅ Proyecto sincroniza correctamente
-
-**Criterios de Aceptación:**
-- ✅ Gradle sync ejecuta sin errores críticos (solo warnings menores de versiones)
-- ✅ Todas las dependencias se resuelven correctamente
-- ✅ Los sourceSets están correctamente configurados para Android, iOS y tests
-
-**Notas:**
-- Se detectaron warnings sobre versiones más recientes disponibles (se actualizarán más adelante si es necesario)
-- Configuración de iOS framework lista para exportación vía SPM
-
----
-
-### 🔄 Step 3: Capa Core Compartida + Tests [EN PROGRESO]
-
-**Objetivo:** Implementar los componentes base compartidos en KMP con sus tests
-
-**Estado:** 🟡 PENDIENTE - Siguiente paso a ejecutar
-
-**Tareas:**
-- [ ] Crear `core/models/Result.kt`:
-  - [ ] Sealed class con `Success`, `Error`, `Loading`
-  - [ ] Extension functions útiles (`map`, `getOrNull`, etc.)
-  - [ ] KDoc completo explicando uso
-
-- [ ] Crear `core/models/AppError.kt`:
-  - [ ] Sealed class con errores comunes (Network, Storage, Validation, Auth, Unknown)
-  - [ ] Función para mapear excepciones a errores
-  - [ ] KDoc completo
-
-- [ ] Crear `core/utils/Constants.kt`:
-  - [ ] Object con constantes globales (URLs, keys, timeouts, etc.)
-  - [ ] Organizadas por sección
-  - [ ] KDoc explicando uso
-
-- [ ] Crear `core/utils/Extensions.kt`:
-  - [ ] Extension functions para String (validaciones)
-  - [ ] Extension functions para Flow (asResult, filterSuccess)
-  - [ ] Extension functions para Result (combineResults)
-  - [ ] Helpers de validación
-  - [ ] KDoc completo
-
-- [ ] Crear `core/network/ApiClient.kt`:
-  - [ ] Configurar HttpClient de Ktor
-  - [ ] Instalar ContentNegotiation con Json
-  - [ ] Configurar timeouts y logging
-  - [ ] Funciones extension para GET, POST, PUT, DELETE
-  - [ ] Manejo de errores con `Result`
-
-- [ ] Crear `core/network/ApiConfig.kt`:
-  - [ ] Object con URLs base
-  - [ ] Timeouts configurables
-  - [ ] Headers comunes
-
-- [ ] Crear `core/di/AppModule.kt`:
-  - [ ] Módulo Koin con `module { }`
-  - [ ] Proveer `ApiClient` como singleton
-  - [ ] Proveer `SecureStorage` con expect/actual
-  - [ ] Comentarios explicativos de cada binding
-
-- [ ] Crear tests en `commonTest/`:
-  - [ ] `ResultTest.kt` - Probar todas las funciones de Result
-  - [ ] `NetworkErrorTest.kt` - Probar mapeo de excepciones
-  - [ ] `ApiClientTest.kt` - Mock de respuestas HTTP
-
-**Entregables:**
-- 7 archivos de producción con KDoc completo
-- 3 archivos de test documentados
-- Todos los tests pasan
-
-**Criterios de Aceptación:**
-- `./gradlew :composeApp:testDebugUnitTest` pasa
-- Cobertura de tests > 80% en capa core
-- KDoc generado sin warnings
-
----
-
-### ✅ Step 4: Application Custom + Inicialización Koin
-
-**Objetivo:** Configurar la inicialización de Koin en Android e iOS
-
-**Tareas Android:**
-- [ ] Crear `androidMain/SuperAppCoreApplication.kt`:
-  - [ ] Extender `Application`
-  - [ ] Sobrescribir `onCreate()`
-  - [ ] Inicializar Koin con `startKoin { }`
-  - [ ] Cargar `AppModule` y `AndroidModule`
-  - [ ] Configurar logging de Koin (solo en debug)
-  - [ ] Comentarios explicativos
-
-- [ ] Crear `androidMain/core/di/AndroidModule.kt`:
-  - [ ] Módulo Koin para dependencias específicas Android
-  - [ ] Proveer Context de la aplicación
-  - [ ] Proveer implementación actual de `SecureStorage`
-
-- [ ] Crear `androidMain/core/storage/AndroidSecureStorage.kt`:
-  - [ ] Implementar `actual class AndroidSecureStorage`
+- [ ] Crear `superapp-core-kmp/src/androidMain/.../core/storage/AndroidSecureStorage.kt` (actual):
   - [ ] Usar `EncryptedSharedPreferences`
   - [ ] Implementar métodos de la interface
-  - [ ] Manejo de errores
+  - [ ] Manejo básico de errores (try-catch)
 
-- [ ] Actualizar `AndroidManifest.xml`:
-  - [ ] Agregar atributo `android:name=".SuperAppCoreApplication"`
-  - [ ] Verificar permisos necesarios
+- [ ] Crear `superapp-core-kmp/src/commonMain/.../core/utils/Constants.kt`:
+  - [ ] Object con keys de storage:
+    ```kotlin
+    object StorageKeys {
+        const val SESSION_JWT = "SESSION_JWT"
+        const val SESSION_EMAIL = "SESSION_EMAIL"
+        const val SESSION_PASSWORD = "SESSION_PASSWORD"  // temporal
+    }
+    ```
 
-**Tareas iOS:**
-- [ ] Crear `iosMain/core/di/IOSKoinHelper.kt`:
-  - [ ] Función `initKoin()` para ser llamada desde Swift
-  - [ ] Cargar `AppModule` y módulos iOS
-  - [ ] Retornar instancia de Koin
-
-- [ ] Crear `iosMain/core/storage/IOSSecureStorage.kt`:
-  - [ ] Implementar `actual class IOSSecureStorage`
-  - [ ] Usar wrapper de Keychain (puede ser básico por ahora)
-  - [ ] Implementar métodos de la interface
+- [ ] Crear `superapp-core-kmp/src/commonMain/.../features/session/domain/usecases/SaveSessionUseCase.kt` (mínimo):
+  - [ ] Recibe SecureStorage
+  - [ ] Función `suspend operator fun invoke(jwt: String, email: String, password: String)`
+  - [ ] Guarda en storage usando Constants
 
 **Entregables:**
-- Application custom funcionando en Android
-- Helper de Koin para iOS
-- Implementaciones actual de SecureStorage en ambas plataformas
+- SecureStorage funcionando en Android
+- SaveSessionUseCase básico
+- Constants con keys
+
+**Criterios de Aceptación:**
+- Código compila sin errores
+- SecureStorage puede guardar/leer strings
+- SaveSessionUseCase puede ser invocado
+
+**Tiempo estimado:** 30 minutos
+
+---
+
+#### Step 1.2: Android App Básica + Flutter Setup (40 min) ⚡
+
+**Objetivo:** App Android con Home básico y módulo Flutter agregado al proyecto
+
+**Tareas:**
+
+**A) App Android básica:**
+- [ ] Crear proyecto en `superapp-compose/`
+- [ ] Configurar `superapp-compose/settings.gradle.kts`:
+  ```kotlin
+  rootProject.name = "superapp-compose"
+  
+  pluginManagement {
+      repositories {
+          google()
+          mavenCentral()
+          gradlePluginPortal()
+      }
+  }
+  
+  dependencyResolutionManagement {
+      repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+      repositories {
+          google()
+          mavenCentral()
+          mavenLocal()
+      }
+  }
+  
+  include(":app")
+  
+  // Composite build para consumir KMP local
+  includeBuild("../superapp-core-kmp")
+  ```
+
+- [ ] Configurar `superapp-compose/app/build.gradle.kts`:
+  - [ ] Agregar dependencia de `superapp-core-kmp`:
+    ```kotlin
+    dependencies {
+        implementation("chr.liverpool:superapp-core-kmp:1.0.0")
+        // UI
+        implementation(libs.androidx.compose.ui)
+        implementation(libs.androidx.compose.material3)
+        implementation(libs.androidx.activity.compose)
+    }
+    ```
+  - [ ] Configurar Compose
+
+- [ ] Crear `SuperAppApplication.kt`:
+  - [ ] Inicializar Koin (básico, solo proveer SecureStorage)
+
+- [ ] Crear `MainActivity.kt`:
+  - [ ] `setContent` con HomeScreen básico
+
+- [ ] Crear `features/home/HomeScreen.kt`:
+  - [ ] Composable simple con:
+    - `Text("SuperApp - Home")`
+    - `Button("Abrir Login Flutter")` → abre LoginFlutterActivity
+    - `Text("JWT: ...")` que lee de storage (opcional para testing)
+
+**B) Agregar módulo Flutter:**
+- [ ] Copiar AAR del módulo Flutter al proyecto
+- [ ] Agregar dependencia en `app/build.gradle.kts`
+- [ ] Actualizar `AndroidManifest.xml` con permisos de Flutter
+
+**Entregables:**
+- App Android corre y muestra HomeScreen
+- Módulo Flutter agregado al proyecto
+- Botón para abrir Flutter (aún no hace nada)
 
 **Criterios de Aceptación:**
 - App Android inicia sin crashes
-- Koin se inicializa correctamente
-- `SecureStorage` funciona en Android
-- Framework iOS se exporta correctamente con `./gradlew linkDebugFrameworkIosSimulatorArm64`
+- HomeScreen se renderiza
+- Gradle sync exitoso con Flutter module
+
+**Tiempo estimado:** 40 minutos
 
 ---
 
-### ✅ Step 5: Feature Home Placeholder + Tests
+#### Step 1.3: Method Channel + Integration End-to-End (50 min) ⚡
 
-**Objetivo:** Crear la pantalla Home nativa con ViewModel y navegación básica
-
-**Tareas:**
-- [ ] Crear modelos en `commonMain/features/home/domain/models/`:
-  - [ ] `FlutterModule.kt` (id, name, entryPoint, icon?)
-  - [ ] KDoc explicando campos
-
-- [ ] Crear `androidMain/features/home/HomeViewModel.kt`:
-  - [ ] Extender `ViewModel`
-  - [ ] Inyección de dependencias con Koin
-  - [ ] StateFlow con UI state (lista de módulos hardcodeada)
-  - [ ] Función `onModuleClick(moduleId)`
-  - [ ] Función `onLogoutClick()`
-  - [ ] KDoc explicando responsabilidades
-
-- [ ] Crear `androidMain/features/home/HomeScreen.kt`:
-  - [ ] Composable function con ViewModel inyectado
-  - [ ] Scaffold con TopBar y BottomNavigationBar
-  - [ ] Contenido: `Column` con `Text` placeholder:
-    ```
-    "Home - Grid de Módulos"
-    "(Pendiente diseño visual)"
-    "Por ahora: lista temporal de módulos"
-    ```
-  - [ ] LazyColumn simple listando módulos hardcodeados
-  - [ ] Click en módulo llama `viewModel.onModuleClick()`
-
-- [ ] Crear `androidMain/features/home/components/BottomNavigationBar.kt`:
-  - [ ] Composable con NavigationBar de Material3
-  - [ ] 3 items:
-    1. Home (icon: Home)
-    2. Dummy 1 (icon: Star)
-    3. Salir (icon: ExitToApp)
-  - [ ] Click en "Salir" llama callback `onLogoutClick`
-  - [ ] Items 1 y 2 no hacen nada por ahora
-
-- [ ] Crear tests en `androidTest/` o `test/`:
-  - [ ] `HomeViewModelTest.kt`:
-    - [ ] Probar estado inicial
-    - [ ] Probar `onModuleClick` emite evento
-    - [ ] Probar `onLogoutClick` emite evento
-    - [ ] Usar Turbine para StateFlow
-
-**Entregables:**
-- HomeScreen navegable con UI placeholder
-- ViewModel con lógica básica
-- BottomNavigationBar funcional
-- Tests del ViewModel pasando
-
-**Criterios de Aceptación:**
-- HomeScreen se renderiza correctamente
-- BottomNavigationBar muestra 3 items
-- Tests del ViewModel pasan
-- No hay crashes al navegar
-
----
-
-### ✅ Step 6: Integración Flutter Login + Documentación
-
-**Objetivo:** Integrar el módulo Flutter de login con comunicación via Method Channels
+**Objetivo:** Conectar Flutter con KMP vía Method Channel y completar flujo
 
 **Tareas:**
-- [ ] Crear `androidMain/flutter/FlutterEngineManager.kt`:
-  - [ ] Object singleton
-  - [ ] Propiedad `engine: FlutterEngine?`
-  - [ ] Función `getEngine(context): FlutterEngine` (lazy init con cache)
-  - [ ] Función `destroyEngine()` para cleanup
-  - [ ] KDoc explicando el patrón singleton y por qué
 
-- [ ] Crear `androidMain/flutter/LoginFlutterActivity.kt`:
+- [ ] Crear `superapp-compose/app/.../flutter/LoginFlutterActivity.kt`:
   - [ ] Extender `FlutterActivity`
-  - [ ] Sobrescribir `provideFlutterEngine()` usando `FlutterEngineManager`
-  - [ ] Configurar `MethodChannel` con nombre placeholder: `"com.superapp/login"`
-  - [ ] Listener para método `"onLoginSuccess"`:
-    - [ ] Recibir Map con keys: `jwt`, `email`, `password`
-    - [ ] Por ahora: Log de los datos + cerrar Activity con resultado OK
-    - [ ] TODO: Guardar en repository (se hará en Step 8)
-  - [ ] Listener para método `"onLoginError"`:
-    - [ ] Recibir error message
-    - [ ] Log del error (Flutter maneja UI del error)
-  - [ ] KDoc explicando el contrato de comunicación
+  - [ ] Configurar `MethodChannel`:
+    - Canal: `"com.superapp/login"`
+    - Método: `"onLoginSuccess"`
+    - Payload: `Map<String, Any>` con keys: `jwt`, `email`, `password`
 
-- [ ] Actualizar `AndroidManifest.xml`:
-  - [ ] Agregar `<activity android:name=".flutter.LoginFlutterActivity">`
-  - [ ] Configurar `launchMode`, `theme`, etc.
-
-- [ ] Crear `docs/FLUTTER_INTEGRATION.md`:
-  - [ ] Sección: "Cómo generar el AAR del módulo Flutter"
-    - [ ] Comando: `flutter build aar`
-    - [ ] Dónde se genera
-    - [ ] Cómo agregarlo al proyecto Android
-  - [ ] Sección: "Estructura de Method Channels"
-    - [ ] Explicar qué es un MethodChannel
-    - [ ] Contrato actual del canal de Login
-    - [ ] Ejemplo de código Dart (placeholder hasta que lo compartas)
-  - [ ] Sección: "Troubleshooting"
-    - [ ] Errores comunes y soluciones
-
-**Entregables:**
-- `FlutterEngineManager` funcionando
-- `LoginFlutterActivity` con MethodChannel configurado
-- `FLUTTER_INTEGRATION.md` con guía completa
-- AndroidManifest actualizado
-
-**Criterios de Aceptación:**
-- LoginFlutterActivity se abre sin crashes
-- MethodChannel se registra correctamente
-- Documentación clara y completa
-- Logs muestran comunicación (cuando se implemente el lado Dart)
-
----
-
-### ✅ Step 7: Flujo de Navegación Android
-
-**Objetivo:** Conectar todas las pantallas con navegación completa
-
-**Tareas:**
-- [ ] Crear `androidMain/features/splash/SplashScreen.kt`:
-  - [ ] Composable simple con logo/nombre de la app
-  - [ ] LaunchedEffect que espera 2 segundos
-  - [ ] Después navega a `LoginFlutterActivity`
-  - [ ] TODO: En Step 8 verificará sesión activa
-
-- [ ] Actualizar `MainActivity.kt`:
-  - [ ] `setContent` con `SplashScreen()`
-  - [ ] Configurar callback para navegación a Login:
+  - [ ] En callback de `onLoginSuccess`:
     ```kotlin
-    onNavigateToLogin = {
-        startActivity(Intent(this, LoginFlutterActivity::class.java))
+    // Inyectar SaveSessionUseCase con Koin
+    val saveSession: SaveSessionUseCase = get()
+    
+    // Guardar datos
+    lifecycleScope.launch {
+        saveSession(
+            jwt = call.argument<String>("jwt") ?: "",
+            email = call.argument<String>("email") ?: "",
+            password = call.argument<String>("password") ?: ""
+        )
+        
+        // Navegar a Home
+        val intent = Intent(this@LoginFlutterActivity, MainActivity::class.java)
+        startActivity(intent)
         finish()
     }
     ```
 
-- [ ] Actualizar `LoginFlutterActivity.kt`:
-  - [ ] Al recibir callback exitoso:
+- [ ] Actualizar `HomeScreen.kt`:
+  - [ ] Botón abre `LoginFlutterActivity`:
     ```kotlin
-    val intent = Intent(this, MainActivity::class.java)
-    intent.putExtra("DESTINATION", "HOME")
-    intent.putExtra("JWT", jwt)
-    intent.putExtra("EMAIL", email)
-    startActivity(intent)
-    finish()
+    Button(onClick = {
+        val intent = Intent(context, LoginFlutterActivity::class.java)
+        context.startActivity(intent)
+    }) {
+        Text("Abrir Login Flutter")
+    }
     ```
 
-- [ ] Actualizar `MainActivity.kt` para manejar extras:
-  - [ ] Leer extra `"DESTINATION"`
-  - [ ] Si es `"HOME"`, mostrar `HomeScreen` en lugar de `SplashScreen`
-  - [ ] Pasar datos temporalmente via ViewModel (se refinará en Step 8)
+  - [ ] Mostrar JWT guardado (para testing):
+    ```kotlin
+    val jwt by remember { 
+        // Leer de storage vía ViewModel
+    }.collectAsState()
+    
+    Text("JWT guardado: ${jwt?.take(20)}...")
+    ```
 
-- [ ] En `HomeScreen.kt`:
-  - [ ] Implementar `onModuleClick`:
-    ```kotlin
-    val intent = Intent(context, ModuleFlutterActivity::class.java)
-    intent.putExtra("MODULE_ID", moduleId)
-    context.startActivity(intent)
-    ```
-  - [ ] Implementar `onLogoutClick`:
-    ```kotlin
-    // Por ahora: solo navegar a LoginFlutterActivity
-    val intent = Intent(context, LoginFlutterActivity::class.java)
-    intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-    context.startActivity(intent)
-    ```
+- [ ] Actualizar `AndroidManifest.xml`:
+  - [ ] Agregar `<activity android:name=".flutter.LoginFlutterActivity" />`
+
+**Testing end-to-end:**
+- [ ] Abrir app → HomeScreen
+- [ ] Tocar botón → Abre Flutter Login
+- [ ] Login exitoso en Flutter → Flutter llama Method Channel
+- [ ] Nativo recibe datos → Guarda en SecureStorage
+- [ ] Navega a Home → Muestra JWT guardado
 
 **Entregables:**
-- SplashScreen navegando a Login
-- Login navegando a Home al ser exitoso
-- Home navegando a módulos (placeholder por ahora)
-- Logout navegando de vuelta a Login
+- ✅ **DEMO FUNCIONANDO** 🎉
+- LoginFlutterActivity con Method Channel configurado
+- Flujo completo Login → Save → Home
 
 **Criterios de Aceptación:**
-- Flujo completo funciona sin crashes
-- Navegación hacia atrás manejada correctamente
-- Intent flags correctos para evitar loops
+- Login Flutter abre correctamente
+- Method Channel recibe datos
+- JWT se guarda en SecureStorage
+- Home muestra JWT guardado
+- Sin crashes en el flujo
+
+**Tiempo estimado:** 50 minutos
 
 ---
 
-### ✅ Step 8: Feature Sesión (FINAL) + Tests
+### ✅ Checklist Fase 1 (POC)
 
-**Objetivo:** Implementar la gestión completa de sesión con persistencia y validación
+- [ ] Step 1.1: SecureStorage básico
+- [ ] Step 1.2: Android app + Flutter setup
+- [ ] Step 1.3: Method Channel + Integration
+- [ ] ✅ **DEMO funcionando** (Login Flutter → Guardar token → Home nativo)
+
+**Total estimado:** 2 horas
+
+---
+
+### 📊 FASE 2: Arquitectura Completa (2-3 semanas)
+
+**Objetivo:** Completar la arquitectura KMP con todos los componentes base, testing y iOS
+
+---
+
+#### Step 2.1: Core KMP Completo + Tests (1 semana)
+
+**Objetivo:** Implementar todos los componentes base compartidos con tests
+
+**Tareas:**
+
+**A) Modelos y utilidades:**
+- [ ] Crear `core/models/Result.kt`:
+  - [ ] Sealed class: `Success`, `Error`, `Loading`
+  - [ ] Extension functions: `map`, `getOrNull`, `onSuccess`, `onError`
+  - [ ] KDoc completo
+
+- [ ] Crear `core/models/AppError.kt`:
+  - [ ] Sealed class: `Network`, `Auth`, `Validation`, `Storage`, `Unknown`
+  - [ ] Función `Exception.toAppError()`
+  - [ ] KDoc completo
+
+- [ ] Mejorar `core/utils/Constants.kt`:
+  - [ ] Agregar sección Network (base URLs, timeouts)
+  - [ ] Agregar sección API (endpoints)
+  - [ ] KDoc explicando secciones
+
+- [ ] Crear `core/utils/Extensions.kt`:
+  - [ ] String validations: `isValidEmail()`, `isValidPassword()`
+  - [ ] Flow extensions: `asResult()`, `filterSuccess()`
+  - [ ] Result extensions: `combineResults()`
+  - [ ] KDoc completo
+
+**B) Networking:**
+- [ ] Crear `core/network/ApiClient.kt`:
+  - [ ] Configurar `HttpClient` de Ktor
+  - [ ] Instalar `ContentNegotiation` con JSON
+  - [ ] Configurar timeouts y logging
+  - [ ] Extension functions: `get<T>()`, `post<T>()`, `put<T>()`, `delete<T>()`
+  - [ ] Retornar `Result<T>` automáticamente
+  - [ ] Manejo de errores con `AppError`
+
+- [ ] Crear `core/network/ApiConfig.kt`:
+  - [ ] URLs base configurables
+  - [ ] Timeouts configurables
+  - [ ] Headers comunes
+
+**C) Dependency Injection:**
+- [ ] Mejorar `core/di/AppModule.kt`:
+  - [ ] Proveer `SecureStorage` como singleton
+  - [ ] Proveer `HttpClient` como singleton
+  - [ ] Proveer `ApiClient` como singleton
+  - [ ] Proveer `SessionRepository` como singleton
+  - [ ] Proveer todos los UseCases como factory
+  - [ ] Comentarios explicativos
+
+**D) Testing:**
+- [ ] `commonTest/core/models/ResultTest.kt`:
+  - [ ] Test creación de `Success`, `Error`, `Loading`
+  - [ ] Test `map()` transforma correctamente
+  - [ ] Test `getOrNull()` retorna valor o null
+  - [ ] Test `onSuccess()` y `onError()` callbacks
+
+- [ ] `commonTest/core/models/AppErrorTest.kt`:
+  - [ ] Test mapeo de excepciones a errores
+  - [ ] Test creación de cada tipo de error
+
+- [ ] `commonTest/core/network/ApiClientTest.kt`:
+  - [ ] Mock de respuestas HTTP exitosas
+  - [ ] Mock de respuestas HTTP con error
+  - [ ] Test que retorna `Result.Success`
+  - [ ] Test que retorna `Result.Error`
+  - [ ] Test timeouts
+
+**Entregables:**
+- Core KMP completo con:
+  - Result, AppError, Constants, Extensions
+  - ApiClient funcional con Ktor
+  - AppModule completo
+- Tests con 80%+ cobertura en core
+
+**Criterios de Aceptación:**
+- `./gradlew :superapp-core-kmp:testDebugUnitTest` pasa
+- Cobertura > 80% en core
+- KDoc completo sin warnings
+
+**Tiempo estimado:** 1 semana
+
+---
+
+#### Step 2.2: Session Feature Completa + Tests (3-4 días)
+
+**Objetivo:** Implementar gestión completa de sesión con persistencia y validación
 
 **Tareas en `commonMain/`:**
-- [ ] Crear `features/session/domain/models/Session.kt`:
+
+- [ ] Mejorar `features/session/domain/models/Session.kt`:
   - [ ] Data class con: `jwt`, `userId`, `email`
-  - [ ] Función `isValid(): Boolean` (check si jwt no expiró)
-  - [ ] KDoc explicando campos
+  - [ ] Función `isValid(): Boolean` (validar si jwt no expiró)
+  - [ ] Serializable con Kotlinx Serialization
+  - [ ] KDoc
 
 - [ ] Crear `features/session/domain/models/User.kt`:
-  - [ ] Data class con: `id`, `email`
+  - [ ] Data class: `id`, `email`, `name`
+  - [ ] Serializable
   - [ ] KDoc
 
 - [ ] Crear `features/session/domain/repository/SessionRepository.kt`:
   - [ ] Interface con:
-    - [ ] `suspend fun saveSession(session: Session): Result<Unit>`
-    - [ ] `suspend fun getSession(): Result<Session?>`
-    - [ ] `suspend fun clearSession(): Result<Unit>`
-    - [ ] `fun isSessionActive(): Flow<Boolean>`
+    ```kotlin
+    suspend fun saveSession(session: Session): Result<Unit>
+    suspend fun getSession(): Result<Session?>
+    suspend fun clearSession(): Result<Unit>
+    fun isSessionActive(): Flow<Boolean>
+    ```
   - [ ] KDoc explicando cada método
 
 - [ ] Crear `features/session/data/SessionRepositoryImpl.kt`:
   - [ ] Implementar interface
   - [ ] Usar `SecureStorage` para persistir
-  - [ ] Serializar Session a JSON con Kotlinx Serialization
-  - [ ] Implementar isSessionActive con Flow
+  - [ ] Serializar `Session` a JSON
+  - [ ] Implementar `isSessionActive` con `Flow`
+  - [ ] Manejo de errores con `Result`
 
-- [ ] Crear UseCases en `features/session/domain/usecases/`:
+- [ ] Mejorar UseCases existentes:
   - [ ] `SaveSessionUseCase.kt`:
-    - [ ] Recibir SessionRepository
-    - [ ] Función `operator fun invoke(session: Session): Result<Unit>`
     - [ ] Validar datos antes de guardar
-  - [ ] `CheckSessionUseCase.kt`:
-    - [ ] Recibir SessionRepository
+    - [ ] Retornar `Result<Unit>`
+
+  - [ ] `GetSessionUseCase.kt` (nuevo):
+    - [ ] Obtener sesión de storage
+    - [ ] Retornar `Result<Session?>`
+
+  - [ ] `CheckSessionUseCase.kt` (nuevo):
     - [ ] Retornar `Flow<Boolean>`
-  - [ ] `GetModuleTokenUseCase.kt`:
-    - [ ] Recibir ApiClient y SessionRepository
-    - [ ] Función `suspend operator fun invoke(moduleId: String): Result<ModuleToken>`
-    - [ ] Hacer request al endpoint (placeholder por ahora)
-    - [ ] Guardar token en storage
-  - [ ] `ClearSessionUseCase.kt`:
-    - [ ] Recibir SessionRepository
-    - [ ] Limpiar sesión y tokens de módulos
+    - [ ] Validar que sesión existe y es válida
 
-- [ ] Actualizar `core/di/AppModule.kt`:
-  - [ ] Agregar bindings para:
-    - [ ] `SessionRepository` como singleton
-    - [ ] Todos los UseCases
+  - [ ] `ClearSessionUseCase.kt` (nuevo):
+    - [ ] Limpiar sesión de storage
+    - [ ] Retornar `Result<Unit>`
 
-**Tareas en `androidMain/`:**
-- [ ] Crear SplashViewModel:
-  - [ ] Inyectar `CheckSessionUseCase`
-  - [ ] StateFlow con `isSessionActive`
-  - [ ] Decidir navegación: Login o Home
-
-- [ ] Actualizar `SplashScreen.kt`:
-  - [ ] Usar ViewModel
-  - [ ] Observar `isSessionActive`
-  - [ ] Navegar según resultado
-
-- [ ] Actualizar `LoginFlutterActivity.kt`:
-  - [ ] Inyectar `SaveSessionUseCase` con Koin
-  - [ ] Al recibir callback exitoso:
-    ```kotlin
-    val session = Session(jwt = jwt, userId = extractUserId(jwt), email = email)
-    viewModel.saveSession(session)
-    // Navegar a Home
-    ```
-
-- [ ] Actualizar `HomeViewModel.kt`:
-  - [ ] Inyectar `GetModuleTokenUseCase`
-  - [ ] En `onModuleClick`:
-    ```kotlin
-    viewModelScope.launch {
-        val result = getModuleTokenUseCase(moduleId)
-        // Emitir evento para navegar
-    }
-    ```
-  - [ ] Inyectar `ClearSessionUseCase`
-  - [ ] En `onLogoutClick`:
-    ```kotlin
-    viewModelScope.launch {
-        clearSessionUseCase()
-        // Emitir evento para navegar a Login
-    }
-    ```
-
-**Tareas de Testing:**
+**Testing:**
 - [ ] `commonTest/features/session/`:
   - [ ] `SaveSessionUseCaseTest.kt`
+  - [ ] `GetSessionUseCaseTest.kt`
   - [ ] `CheckSessionUseCaseTest.kt`
-  - [ ] `GetModuleTokenUseCaseTest.kt`
   - [ ] `ClearSessionUseCaseTest.kt`
   - [ ] `SessionRepositoryImplTest.kt` (con mock de SecureStorage)
-- [ ] Todos con Given-When-Then y Turbine para Flows
+  - [ ] Usar Turbine para `Flow` testing
+  - [ ] Estructura Given-When-Then
 
 **Entregables:**
-- Feature de sesión completa y funcional
-- Integración con SplashScreen, Login y Home
+- Session feature completa
+- Repository + UseCases
 - Tests con 90%+ cobertura
 
 **Criterios de Aceptación:**
-- Splash valida sesión correctamente
-- Login guarda sesión y navega a Home
-- Home obtiene token de módulo antes de abrir
-- Logout limpia sesión y vuelve a Login
 - Todos los tests pasan
+- Cobertura > 90% en session feature
+- Session se persiste correctamente
+- Flow de validación funciona
+
+**Tiempo estimado:** 3-4 días
 
 ---
 
-## 📊 Flujo de Navegación Completo
+#### Step 2.3: Android App Completa (3-4 días)
+
+**Objetivo:** App Android completa con navegación, splash, home mejorado
+
+**Tareas en `superapp-compose/`:**
+
+**A) Splash Screen:**
+- [ ] Crear `features/splash/SplashScreen.kt`:
+  - [ ] Composable con logo/branding
+  - [ ] LaunchedEffect que:
+    - Espera 1 segundo
+    - Verifica sesión activa (via ViewModel)
+    - Navega a Home o Login según resultado
+
+- [ ] Crear `features/splash/SplashViewModel.kt`:
+  - [ ] Inyectar `CheckSessionUseCase`
+  - [ ] `StateFlow<Boolean>` con `isSessionActive`
+  - [ ] Función `checkSession()`
+
+**B) Home Screen mejorado:**
+- [ ] Mejorar `features/home/HomeScreen.kt`:
+  - [ ] Scaffold con TopAppBar
+  - [ ] Grid de módulos (hardcoded por ahora):
+    ```kotlin
+    LazyVerticalGrid(columns = GridCells.Fixed(2)) {
+        items(modules) { module ->
+            ModuleCard(
+                name = module.name,
+                icon = module.icon,
+                onClick = { viewModel.onModuleClick(module.id) }
+            )
+        }
+    }
+    ```
+  - [ ] BottomNavigationBar con:
+    - Home (icon: Home)
+    - Perfil (icon: Person) - placeholder
+    - Salir (icon: Logout) → `viewModel.onLogoutClick()`
+
+- [ ] Crear `features/home/HomeViewModel.kt`:
+  - [ ] Inyectar `GetSessionUseCase`, `ClearSessionUseCase`
+  - [ ] `StateFlow<List<Module>>` con módulos hardcoded
+  - [ ] `StateFlow<Session?>` con sesión actual
+  - [ ] `onModuleClick(moduleId)` → navegar a módulo Flutter
+  - [ ] `onLogoutClick()` → limpiar sesión → navegar a Login
+
+- [ ] Crear `features/home/components/ModuleCard.kt`:
+  - [ ] Card de Material3
+  - [ ] Icon + Text
+  - [ ] Ripple effect al hacer click
+
+**C) Navegación completa:**
+- [ ] Actualizar `MainActivity.kt`:
+  - [ ] Leer intent extras para determinar destino inicial
+  - [ ] Si viene de Login exitoso → mostrar Home
+  - [ ] Si es inicio normal → mostrar Splash
+
+- [ ] Mejorar `LoginFlutterActivity.kt`:
+  - [ ] Al recibir login exitoso:
+    - Guardar sesión via `SaveSessionUseCase`
+    - Navegar a `MainActivity` con flag `DESTINATION=HOME`
+    - Usar intent flags correctos: `FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK`
+
+**Entregables:**
+- SplashScreen con lógica de sesión
+- HomeScreen mejorado con grid de módulos
+- Navegación completa funcionando
+- Logout funcional
+
+**Criterios de Aceptación:**
+- Splash verifica sesión correctamente
+- Home muestra grid de módulos
+- Login guarda sesión y navega a Home
+- Logout limpia sesión y vuelve a Login
+- Navegación sin loops ni crashes
+
+**Tiempo estimado:** 3-4 días
+
+---
+
+#### Step 2.4: iOS Setup Básico (2-3 días)
+
+**Objetivo:** Configurar proyecto iOS y demostrar que consume el framework KMP
+
+**Tareas:**
+
+**A) Export KMP para iOS:**
+- [ ] Configurar `superapp-core-kmp/build.gradle.kts`:
+  - [ ] Targets iOS: `iosX64`, `iosArm64`, `iosSimulatorArm64`
+  - [ ] Configurar binaries framework:
+    ```kotlin
+    binaries.framework {
+        baseName = "SuperAppCore"
+        isStatic = true
+    }
+    ```
+
+- [ ] Crear `iosMain/core/storage/IOSSecureStorage.kt`:
+  - [ ] Implementar `actual class IOSSecureStorage`
+  - [ ] Usar Keychain (wrapper básico)
+  - [ ] Implementar métodos de la interface
+
+- [ ] Generar framework:
+  ```bash
+  cd superapp-core-kmp/
+  ./gradlew assembleXCFramework
+  ```
+
+**B) Proyecto iOS en `superapp-swiftui/`:**
+- [ ] Crear proyecto iOS en Xcode
+- [ ] Configurar SPM para importar framework KMP:
+  ```swift
+  // Package.swift
+  let package = Package(
+      name: "SuperApp",
+      platforms: [.iOS(.v14)],
+      targets: [
+          .executableTarget(
+              name: "SuperApp",
+              dependencies: ["SuperAppCore"]
+          ),
+          .binaryTarget(
+              name: "SuperAppCore",
+              path: "../superapp-core-kmp/build/XCFrameworks/release/SuperAppCore.xcframework"
+          )
+      ]
+  )
+  ```
+
+- [ ] Crear `Features/Home/HomeView.swift`:
+  - [ ] SwiftUI view básico
+  - [ ] Importar `SuperAppCore`
+  - [ ] Llamar a un UseCase de KMP (ej: `CheckSessionUseCase`)
+  - [ ] Mostrar resultado en UI
+
+**C) Demo iOS:**
+- [ ] App iOS inicia
+- [ ] HomeView se renderiza
+- [ ] Llama a lógica KMP
+- [ ] Muestra resultado en pantalla
+
+**Entregables:**
+- XCFramework generado correctamente
+- Proyecto iOS funcional en `superapp-swiftui/`
+- HomeView consume lógica KMP
+
+**Criterios de Aceptación:**
+- `./gradlew :superapp-core-kmp:assembleXCFramework` exitoso
+- App iOS compila sin errores
+- Lógica KMP es accesible desde Swift
+- No crashes al ejecutar en simulador
+
+**Tiempo estimado:** 2-3 días
+
+---
+
+### ✅ Checklist Fase 2 (Arquitectura Completa)
+
+- [ ] Step 2.1: Core KMP completo + Tests
+- [ ] Step 2.2: Session feature completa + Tests
+- [ ] Step 2.3: Android app completa
+- [ ] Step 2.4: iOS setup básico
+- [ ] ✅ **Arquitectura KMP sólida y funcional**
+
+**Total estimado:** 2-3 semanas
+
+---
+
+### 📊 FASE 3: Migración Login a Nativo (3-4 semanas)
+
+**Objetivo:** Migrar el módulo de Login de Flutter a KMP + UIs nativas
+
+**Nota:** Esta fase se ejecutará **DESPUÉS** de completar Fase 2
+
+---
+
+#### Step 3.1: Login Module Core (KMP) - 1-2 semanas
+
+**Objetivo:** Crear `login-module-kmp` en repo separado con lógica completa
+
+**Tareas:**
+
+**A) Setup del repositorio:**
+- [ ] Crear repo `login-module-kmp`
+- [ ] Configurar proyecto KMP (library, no application)
+- [ ] Configurar exports: AAR (Android), XCFramework (iOS), JS (Web)
+- [ ] Agregar dependencias: Koin, Ktor, Kotlinx Serialization
+
+**B) Domain Layer:**
+- [ ] Crear `domain/models/LoginRequest.kt`
+- [ ] Crear `domain/models/LoginResponse.kt`
+- [ ] Crear `domain/repository/LoginRepository.kt` (interface)
+- [ ] Crear UseCases:
+  - [ ] `LoginWithCredentialsUseCase.kt`
+  - [ ] `ValidateEmailUseCase.kt`
+  - [ ] `ValidatePasswordUseCase.kt`
+
+**C) Data Layer:**
+- [ ] Crear `data/api/LoginApi.kt` (Ktor client)
+- [ ] Crear `data/LoginRepositoryImpl.kt`
+- [ ] Implementar llamadas HTTP al backend
+- [ ] Manejo de errores con `Result<T>` y `AppError`
+
+**D) DI:**
+- [ ] Crear `di/LoginModule.kt` (Koin)
+- [ ] Proveer repository y usecases
+
+**E) Testing:**
+- [ ] Tests unitarios de UseCases
+- [ ] Tests de Repository (con mocks)
+- [ ] Cobertura > 90%
+
+**Entregables:**
+- `login-module-kmp` con lógica completa
+- Exports funcionando (AAR, XCFramework, JS)
+- Tests pasando
+
+**Criterios de Aceptación:**
+- Repo separado funcionando
+- Lógica de login completa
+- Tests > 90% cobertura
+- Exports exitosos
+
+**Tiempo estimado:** 1-2 semanas
+
+---
+
+#### Step 3.2: Login UI Android (Compose) - 3-5 días
+
+**Objetivo:** UI nativa Android para login usando la lógica KMP
+
+**Tareas en `superapp-compose/`:**
+
+- [ ] Agregar dependencia de `login-module-kmp` (AAR)
+- [ ] Crear `features/login/LoginScreen.kt`:
+  - [ ] Composable con campos: email, password
+  - [ ] Botones: "Login", "¿Olvidaste contraseña?"
+  - [ ] Validación en tiempo real (via UseCases KMP)
+  - [ ] Mostrar errores por campo
+  - [ ] Loading state durante login
+
+- [ ] Crear `features/login/LoginViewModel.kt`:
+  - [ ] Inyectar `LoginWithCredentialsUseCase` (de KMP)
+  - [ ] Inyectar `SaveSessionUseCase` (de SuperAppCore)
+  - [ ] StateFlow con UI state
+  - [ ] Función `onLoginClick()`
+  - [ ] Manejo de errores con `AppError`
+
+- [ ] Actualizar navegación:
+  - [ ] Splash navega a LoginScreen si no hay sesión
+  - [ ] Login exitoso navega a Home
+
+**Entregables:**
+- LoginScreen nativo en Compose
+- LoginViewModel conectado a lógica KMP
+- Flujo completo funcionando
+
+**Criterios de Aceptación:**
+- UI se renderiza correctamente
+- Validaciones funcionan
+- Login exitoso guarda sesión
+- Navegación correcta
+- Sin crashes
+
+**Tiempo estimado:** 3-5 días
+
+---
+
+#### Step 3.3: Login UI iOS (SwiftUI) - 3-5 días
+
+**Objetivo:** UI nativa iOS para login usando la misma lógica KMP
+
+**Tareas en `superapp-swiftui/`:**
+
+- [ ] Importar `LoginModule.xcframework`
+- [ ] Crear `Features/Login/LoginView.swift`:
+  - [ ] SwiftUI view con campos: email, password
+  - [ ] Botones: "Login", "¿Olvidaste contraseña?"
+  - [ ] Validación en tiempo real
+  - [ ] Loading state
+
+- [ ] Crear `Features/Login/LoginViewModel.swift`:
+  - [ ] ObservableObject
+  - [ ] Usar `LoginWithCredentialsUseCase` (de KMP)
+  - [ ] Usar `SaveSessionUseCase` (de SuperAppCore KMP)
+  - [ ] @Published properties para UI state
+  - [ ] Función `onLoginClick()`
+
+- [ ] Actualizar navegación iOS:
+  - [ ] NavigationStack con rutas
+  - [ ] Splash verifica sesión
+  - [ ] Si no hay sesión → LoginView
+  - [ ] Login exitoso → HomeView
+
+**Entregables:**
+- LoginView nativo en SwiftUI
+- LoginViewModel conectado a lógica KMP
+- Flujo completo iOS funcionando
+
+**Criterios de Aceptación:**
+- UI se renderiza en iOS
+- Lógica KMP funciona desde Swift
+- Login guarda sesión
+- Navegación correcta
+- Sin crashes
+
+**Tiempo estimado:** 3-5 días
+
+---
+
+#### Step 3.4: Remover Flutter Login (1 día)
+
+**Objetivo:** Eliminar dependencia del módulo Flutter de Login
+
+**Tareas:**
+- [ ] Remover `LoginFlutterActivity.kt` de `superapp-compose/`
+- [ ] Remover dependencia AAR de Flutter Login
+- [ ] Limpiar AndroidManifest
+- [ ] Actualizar navegación para usar LoginScreen nativo
+- [ ] Testing de regresión
+
+**Entregables:**
+- Flutter Login completamente removido
+- Solo login nativo funciona
+
+**Criterios de Aceptación:**
+- App funciona sin Flutter Login
+- Flujo completo nativo Android + iOS
+- Sin dependencias de Flutter para login
+
+**Tiempo estimado:** 1 día
+
+---
+
+### ✅ Checklist Fase 3 (Migración Login)
+
+- [ ] Step 3.1: Login module core (KMP)
+- [ ] Step 3.2: Login UI Android (Compose)
+- [ ] Step 3.3: Login UI iOS (SwiftUI)
+- [ ] Step 3.4: Remover Flutter Login
+- [ ] ✅ **Login 100% nativo en Android + iOS**
+
+**Total estimado:** 3-4 semanas
+
+---
+
+## 📊 Flujo de Navegación Completo (Post-Migración)
 
 ```
 ┌─────────────┐
-│   Splash    │ (Nativo - Compose)
+│   Splash    │ (Nativo - Compose/SwiftUI)
 │  Screen     │
 └──────┬──────┘
-│
-├─(No hay sesión)────────────────┐
-│                                 │
-├─(Hay sesión válida)─────┐      │
-│                          │      │
-▼                          ▼      ▼
+       │
+       ├─(No hay sesión)────────────────┐
+       │                                 │
+       ├─(Hay sesión válida)─────┐      │
+       │                          │      │
+       ▼                          ▼      ▼
 ┌─────────────┐           ┌─────────────┐
-│    Home     │◄──────────│   Login     │ (Flutter Module)
-│   Screen    │  Success  │  Flutter    │
-│  (Nativo)   │           │   Activity  │
-└──────┬──────┘           └─────────────┘
-│
-├─(Toca módulo)────────────┐
-│                           │
-├─(Logout)─────────────────┼────────┐
-│                           │        │
-▼                           ▼        │
+│    Home     │◄──────────│   Login     │ (Nativo - Compose/SwiftUI)
+│   Screen    │  Success  │   Screen    │ (lógica en login-module-kmp)
+│  (Nativo)   │           │   (Nativo)  │
+└──────┬──────┘           └─────────��───┘
+       │
+       ├─(Toca módulo)────────────┐
+       │                           │
+       ├─(Logout)─────────────────┼────────┐
+       │                           │        │
+       ▼                           ▼        │
 ┌─────────────┐           ┌─────────────┐  │
-│   Módulo    │           │   Obtener   │  │
-│   Flutter   │           │  JWT para   │  │
-│   Activity  │◄──────────│   Módulo    │  │
+│   Módulo X  │           │    Lógica   │  │
+│  (Nativo o  │           │   Compartida│  │
+│   Flutter)  │◄──────────│     KMP     │  │
 └─────────────┘           └─────────────┘  │
-│
-▼(Volver a Login)
+                                  │
+                                  ▼(Volver a Login)
 ```
 
 ---
 
 ## 🎓 Acuerdos y Consideraciones Técnicas
 
-### Integración Flutter
-1. **AAR ya generado**: El usuario ya tiene el AAR del engine de Flutter 3.32.4
-2. **Entry points**: Se identificarán módulos por entry points (no por routes ni channels)
+### Integración Flutter (Temporal - Fase 1 y 2)
+1. **AAR ya generado**: Usuario tiene AAR del Flutter module
+2. **Entry points**: Módulos identificados por entry points
 3. **Method Channel del Login**:
-   - Nombre: `com.superapp/login` (placeholder, se actualizará)
-   - Método success: `onLoginSuccess`
-   - Payload: `{ jwt: String, email: String, password: String }`
-   - Flutter maneja sus propios errores de UI
+  - Nombre: `com.superapp/login`
+  - Método success: `onLoginSuccess`
+  - Payload: `{ jwt: String, email: String, password: String }`
+  - Flutter maneja sus propios errores de UI
 
-### Secure Storage
-1. **Compartido**: Los módulos Flutter deben poder leer tokens guardados por KMP
-2. **Android**: `EncryptedSharedPreferences` con mismo alias
-3. **iOS**: Keychain con mismo access group (a configurar)
-4. **Keys**:
-   - `SESSION_JWT`: Token principal de sesión
-   - `SESSION_USER_ID`: ID del usuario
-   - `SESSION_EMAIL`: Email del usuario
-   - `MODULE_TOKEN_{moduleId}`: JWT específico por módulo
+4. **Importante:** Esta integración es **temporal** y se remueve en Fase 3
+
+### Secure Storage (Crítico)
+1. **Compartido entre KMP y Flutter:**
+  - Android: `EncryptedSharedPreferences` con **mismo alias**
+  - iOS: Keychain con **mismo access group**
+  - Keys deben ser idénticas en Flutter y KMP
+
+2. **Keys estandarizadas** (definidas en `Constants.kt`):
+   ```kotlin
+   SESSION_JWT = "SESSION_JWT"
+   SESSION_EMAIL = "SESSION_EMAIL"
+   SESSION_USER_ID = "SESSION_USER_ID"
+   MODULE_TOKEN_{moduleId} = "MODULE_TOKEN_{moduleId}"
+   ```
+
+3. **Configuración Android:**
+   ```kotlin
+   // Mismo alias que usa flutter_secure_storage
+   val masterKey = MasterKey.Builder(context)
+       .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+       .build()
+   
+   val prefs = EncryptedSharedPreferences.create(
+       context,
+       "FlutterSecureStorage",  // ← Mismo nombre
+       masterKey,
+       // ...
+   )
+   ```
+
+4. **Configuración iOS:**
+   ```swift
+   // Mismo keychain access group
+   let query: [String: Any] = [
+       kSecAttrAccessGroup as String: "com.superapp.shared"
+   ]
+   ```
 
 ### Koin - Inyección de Dependencias
-1. **Inicialización**: En `Application.onCreate()` para Android
-2. **Módulos**:
-   - `AppModule` (común): ApiClient, Storage, Repository, UseCases
-   - `AndroidModule`: Context, implementaciones actual
-   - `IOSModule`: Implementaciones actual para iOS
-3. **Scopes**: Singletons para repositorios, Factory para UseCases
+1. **Inicialización:**
+  - Android: `Application.onCreate()` en `superapp-compose/`
+  - iOS: Función `initKoin()` llamada desde `@main` en `superapp-swiftui/`
+
+2. **Módulos:**
+  - `AppModule` (común en KMP): Dependencias compartidas
+  - `AndroidModule` (en superapp-compose): Context, implementaciones Android
+  - `IOSModule` (en superapp-swiftui): Implementaciones iOS
+
+3. **Scopes:**
+  - `single { }`: Singletons (Repository, ApiClient, SecureStorage)
+  - `factory { }`: Nuevas instancias (UseCases, ViewModels)
 
 ### Testing
-1. **Solo unitario por ahora**: Cada UseCase, Repository, ViewModel
-2. **Herramientas**: Mockk para mocks, Turbine para Flows
-3. **Estructura**: Given-When-Then con comentarios
-4. **Cobertura objetivo**: 80%+ en core, 90%+ en usecases
+1. **Cobertura objetivo:**
+  - Core: > 80%
+  - UseCases: > 90%
+  - Repository: > 80%
+
+2. **Estructura de tests:**
+   ```kotlin
+   @Test
+   fun `descripcion del caso de prueba`() {
+       // Given (Arrange)
+       val expected = ...
+       
+       // When (Act)
+       val result = useCase.invoke()
+       
+       // Then (Assert)
+       assertEquals(expected, result)
+   }
+   ```
+
+3. **Herramientas:**
+  - Mockk para mocks
+  - Turbine para Flow testing
+  - Coroutines Test para suspend functions
 
 ### Navegación
-1. **Android**: Intents entre Activities
-2. **Flags importantes**:
-   - Login exitoso → Home: `FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK`
-   - Logout: `FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK`
-3. **Extras**: Pasar datos mínimos, usar repository para lo demás
+1. **Android (en superapp-compose/):**
+  - Compose Navigation (dentro de screens nativas)
+  - Intents para abrir módulos Flutter (temporal)
+  - Intent flags importantes:
+    - Login → Home: `FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK`
+    - Logout: `FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK`
+
+2. **iOS (en superapp-swiftui/):**
+  - SwiftUI NavigationStack
+  - Rutas definidas en enum
+  - Deep linking preparado
 
 ### Documentación
-1. **KDoc**: Todas las clases públicas, funciones y propiedades
-2. **Comentarios inline**: Para lógica compleja
-3. **README por feature**: Explicar propósito de cada carpeta
-4. **Guías en docs/**: Arquitectura, Flutter, Setup, Koin
+1. **KDoc obligatorio** en:
+  - Todas las clases públicas
+  - Funciones públicas
+  - Propiedades públicas no obvias
+
+2. **Comentarios inline** para:
+  - Lógica compleja
+  - Decisiones de diseño no obvias
+  - TODOs temporales
+
+3. **README por feature** explicando propósito
+
+### Dependencias entre Proyectos
+1. **superapp-compose depende de superapp-core-kmp:**
+   ```kotlin
+   // superapp-compose/settings.gradle.kts
+   includeBuild("../superapp-core-kmp")
+   ```
+
+2. **superapp-swiftui depende de superapp-core-kmp:**
+   ```bash
+   # Generar framework
+   cd superapp-core-kmp/
+   ./gradlew assembleXCFramework
+   
+   # Importar en Xcode vía SPM o manual
+   ```
 
 ---
 
 ## ❓ Preguntas Pendientes para Definir
 
-### Flutter Module
-- [ ] ¿Cuál es el nombre exacto del MethodChannel del módulo Login?
-- [ ] ¿Cuál es el formato exacto del Map que envía Flutter en `onLoginSuccess`?
-- [ ] ¿Cómo se identifican los entry points de cada módulo?
-- [ ] ¿Hay algún módulo además de Login que necesitemos considerar ya?
+### Flutter Module (Fase 1)
+- [x] Nombre del MethodChannel: `com.superapp/login`
+- [x] Datos enviados: `{ jwt, email, password }`
+- [ ] ¿Entry point exacto del módulo Flutter?
+- [ ] ¿Otros métodos del MethodChannel además de `onLoginSuccess`?
 
-### API Endpoints
-- [ ] ¿Cuál es el endpoint para obtener JWT de módulo? (Step 8)
-- [ ] ¿Qué payload requiere ese endpoint?
-- [ ] ¿Base URL del backend? (para `ApiConfig.kt`)
+### Backend/API (Fase 2)
+- [ ] Base URL del backend (para `ApiConfig.kt`)
+- [ ] Endpoints específicos:
+  - Login: `POST /auth/login`?
+  - Refresh token: `POST /auth/refresh`?
+  - Logout: `POST /auth/logout`?
+- [ ] Headers comunes requeridos
+- [ ] Formato de respuesta del backend
 
-### Diseño UI
-- [ ] ¿Cuándo estará listo el diseño visual del Home con el grid?
-- [ ] ¿Los módulos tendrán íconos? ¿De dónde vendrán? (assets, URL, etc.)
-- [ ] ¿Cuántos módulos hay aproximadamente para el grid?
+### Diseño UI (Fase 2-3)
+- [ ] Diseño visual del Home (grid de módulos)
+- [ ] ¿Módulos tendrán íconos? ¿De dónde vienen?
+- [ ] ¿Cuántos módulos aproximadamente en el grid?
+- [ ] ¿Colores/tema de la app?
 
-### iOS
-- [ ] ¿Cómo se llama el proyecto iOS que importará el framework KMP?
-- [ ] ¿Qué versión mínima de iOS soportar?
+### iOS (Fase 2-3)
+- [ ] Nombre del proyecto iOS
+- [ ] Versión mínima de iOS (14.0+?)
+- [ ] ¿Bundle ID?
+- [ ] ¿Configuración de firma?
 
 ---
 
 ## 📈 Checklist de Progreso General
 
-### Fase 1: Fundación (Steps 1-3)
-- [x] Step 1: Estructura + Docs Base ✅ COMPLETADO
-- [x] Step 2: Dependencias ✅ COMPLETADO
-- [ ] Step 3: Core + Tests 🟡 EN PROGRESO
+### ✅ Pre-Fase: Fundación
+- [x] Step 1: Estructura de carpetas + Docs
+- [x] Step 2: Dependencias configuradas
 
-### Fase 2: Configuración (Steps 4-5)
-- [ ] Step 4: Application + Koin
-- [ ] Step 5: Home Placeholder
+### 🎯 FASE 1: POC (2-3 horas)
+- [ ] Step 1.1: SecureStorage básico
+- [ ] Step 1.2: Android app + Flutter setup
+- [ ] Step 1.3: Method Channel + Integration
+- [ ] ✅ **DEMO funcionando**
 
-### Fase 3: Integración Flutter (Steps 6-7)
-- [ ] Step 6: Flutter Login + Docs
-- [ ] Step 7: Navegación Completa
+### 🏗️ FASE 2: Arquitectura Completa (2-3 semanas)
+- [ ] Step 2.1: Core KMP completo + Tests
+- [ ] Step 2.2: Session feature completa
+- [ ] Step 2.3: Android app completa
+- [ ] Step 2.4: iOS setup básico
+- [ ] ✅ **Arquitectura sólida**
 
-### Fase 4: Sesión (Step 8)
-- [ ] Step 8: Feature Sesión + Tests Finales
+### 🚀 FASE 3: Migración Login (3-4 semanas)
+- [ ] Step 3.1: Login module core (KMP)
+- [ ] Step 3.2: Login UI Android
+- [ ] Step 3.3: Login UI iOS
+- [ ] Step 3.4: Remover Flutter Login
+- [ ] ✅ **Login 100% nativo**
 
-### Fase 5: Refinamiento (Post-Plan)
-- [ ] Implementar diseño real de HomeScreen con grid
-- [ ] Agregar más módulos Flutter
-- [ ] Implementar iOS nativo (SwiftUI)
-- [ ] Grid dinámico según perfil de usuario
+### 🔮 Post-Plan (Futuro)
+- [ ] Migrar otros módulos (pagos, transferencias, etc.)
+- [ ] Grid dinámico de módulos
 - [ ] Tests de integración
+- [ ] CI/CD completo
+- [ ] Implementación Web completa
 
 ---
 
 ## 📝 Notas Importantes
 
 ### Para el Desarrollador
-- Este plan es iterativo y puede ajustarse según aprendizajes
-- Cada step se debe completar 100% antes de avanzar al siguiente
-- Los tests son obligatorios, no opcionales
-- La documentación debe actualizarse junto con el código
+- Este plan es **iterativo** y se ajusta según aprendizajes
+- **Prioridad 1:** Demostrar el concepto (Fase 1)
+- **Prioridad 2:** Arquitectura sólida (Fase 2)
+- **Prioridad 3:** Migración progresiva (Fase 3)
+- Cada fase se debe completar antes de avanzar a la siguiente
+- Los tests son **obligatorios**, no opcionales
 
 ### Para el Instructor (GitHub Copilot)
-- Explicar conceptos de Koin cuando se implementen
+- Explicar conceptos de KMP cuando se implementen
 - Justificar decisiones arquitectónicas
 - Mostrar mejores prácticas de Kotlin/KMP
+- Comparar con Swift/Dart cuando sea útil
 - Revisar tests y sugerir casos adicionales
+- Enfocarse en enseñanza, no solo en código
 
 ### Convenciones de Código
-- Nombres en inglés (código)
-- Comentarios en español (documentación)
-- KDoc en español para claridad
-- Usar `suspend` para operaciones async
-- Preferir `Flow` sobre `LiveData`
-- Usar sealed classes para estados y resultados
+- **Nombres:** Inglés (código), Español (documentación/comentarios)
+- **KDoc:** En español para claridad
+- **Async:** Usar `suspend` para operaciones async
+- **State:** Preferir `Flow` sobre `LiveData`
+- **Estados/Resultados:** Usar sealed classes
+- **Nullability:** Aprovechar null safety de Kotlin
+- **Immutability:** Usar `val` por defecto, `var` solo cuando necesario
 
 ---
 
@@ -918,12 +1404,31 @@ superappcore/
 | Fecha | Versión | Cambios |
 |-------|---------|---------|
 | 2025-03-11 | 1.0 | Plan inicial creado |
-| 2025-03-14 | 1.1 | Actualizado progreso: Step 1 y Step 2 completados. Aclaración sobre uso de iosMain. |
+| 2025-03-14 | 1.1 | Actualizado progreso: Steps 1-2 completados |
+| 2026-03-16 | 2.0 | **Restructuración completa:** Arquitectura de monorepo con 3 proyectos independientes (superapp-core-kmp, superapp-compose, superapp-swiftui), 3 fases definidas (POC → Arquitectura → Migración), módulos en repos separados, priorización de demo rápida |
 
 ---
 
-**Estado Actual:** 🟢 En Desarrollo Activo - Steps 1 y 2 completados
+**Estado Actual:** 🟢 En Desarrollo Activo - Listo para Fase 1 (POC)
 
-**Próximo Paso:** Ejecutar Step 3 - Crear archivos base core (Result.kt, AppError.kt, Constants.kt, Extensions.kt)
+**Próximo Paso:** Ejecutar Step 1.1 - Crear SecureStorage básico (30 min)
 
-**Última Actualización:** 14-marzo-2026
+**Última Actualización:** 16-marzo-2026
+
+---
+
+## 🎯 Meta Inmediata (próximas 3 horas)
+
+**Objetivo:** ✅ **DEMO FUNCIONANDO** - Login Flutter → Guardar token → Home nativo
+
+**Flujo esperado:**
+1. Abrir app Android → HomeScreen básico
+2. Tocar botón "Abrir Login Flutter"
+3. Login Flutter abre y usuario ingresa credenciales
+4. Login exitoso → Flutter envía `{ jwt, email, password }` vía Method Channel
+5. Android recibe datos → Guarda en SecureStorage (KMP)
+6. Navega a HomeScreen → Muestra JWT guardado
+
+**Tiempo:** 2-3 horas
+
+**¿Listo para empezar?** 🚀

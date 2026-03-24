@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="chr.liverpool.superappcore" >
-
-    <uses-sdk android:minSdkVersion="24" />
-    <!-- Permisos que la library necesita (opcional) -->
-    <uses-permission android:name="android.permission.INTERNET" />
-
-</manifest>

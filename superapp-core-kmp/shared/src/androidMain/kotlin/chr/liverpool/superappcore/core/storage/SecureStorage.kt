@@ -7,59 +7,104 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Implementación Android de SecureStorage usando EncryptedSharedPreferences.
- *
- * Usa el mismo alias que flutter_secure_storage para compatibilidad.
+ * Variable global para mantener la referencia al contexto de la aplicación.
+ * Se marca como 'lateinit' porque debe ser inicializada antes de cualquier operación de storage.
  */
-@Suppress("DEPRECATION")  // ← Suprimir warning de deprecation (sigue siendo funcional)
-actual class SecureStorage(private val context: Context) {
+private lateinit var appContext: Context
 
+/**
+ * Inicializa el contexto global de Android necesario para el almacenamiento.
+ * Debe llamarse obligatoriamente desde la clase Application (onCreate) o antes de usar SecureStorage.
+ */
+fun initAndroidContext(context: Context) {
+    appContext = context.applicationContext
+}
+
+/**
+ * Fábrica (factory) que provee la implementación real de SecureStorage para Android.
+ */
+actual fun createSecureStorage(): SecureStorage {
+    return AndroidSecureStorage(appContext)
+}
+
+/**
+ * Implementación privada de SecureStorage basada en EncryptedSharedPreferences.
+ *
+ * Nota: MasterKey y EncryptedSharedPreferences están marcados como @Deprecated por Google,
+ * pero aún no existe un reemplazo oficial estable. Se suprime el warning hasta que
+ * se publique una alternativa. Revisar en futuras versiones de androidx.security.
+ */
+@Suppress("DEPRECATION")
+private class AndroidSecureStorage(private val context: Context) : SecureStorage {
+
+    /**
+     * Crea o recupera la Llave Maestra (Master Key) para cifrado.
+     * Esta llave se guarda de forma segura en el Keystore del sistema Android.
+     */
     private val masterKey = MasterKey.Builder(context)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM) // Esquema de cifrado recomendado
         .build()
 
+    /**
+     * Instancia de SharedPreferences Cifradas.
+     * - Las llaves (keys) se cifran con AES256_SIV.
+     * - Los valores (values) se cifran con AES256_GCM.
+     */
     private val sharedPreferences = EncryptedSharedPreferences.create(
         context,
-        "FlutterSecureStorage",
+        "FlutterSecureStorage", // Nombre del archivo XML de preferencias
         masterKey,
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
 
-    actual suspend fun save(key: String, value: String) = withContext(Dispatchers.IO) {
+    /**
+     * Guarda una cadena de texto de forma segura.
+     * Ejecuta la operación en el hilo de IO (Entrada/Salida).
+     */
+    override suspend fun save(key: String, value: String) = withContext(Dispatchers.IO) {
         try {
             sharedPreferences.edit().putString(key, value).apply()
         } catch (e: Exception) {
-            throw StorageException("Error al guardar: ${e.message}", e)
+            throw StorageException("Error al guardar la clave [$key]: ${e.message}", e)
         }
     }
 
-    actual suspend fun get(key: String): String? = withContext(Dispatchers.IO) {
+    /**
+     * Recupera un valor cifrado. Si no existe, devuelve null.
+     */
+    override suspend fun get(key: String): String? = withContext(Dispatchers.IO) {
         try {
             sharedPreferences.getString(key, null)
         } catch (e: Exception) {
-            throw StorageException("Error al leer: ${e.message}", e)
+            throw StorageException("Error al leer la clave [$key]: ${e.message}", e)
         }
     }
 
-    actual suspend fun remove(key: String) = withContext(Dispatchers.IO) {
+    /**
+     * Elimina una clave específica y su valor asociado.
+     */
+    override suspend fun remove(key: String) = withContext(Dispatchers.IO) {
         try {
             sharedPreferences.edit().remove(key).apply()
         } catch (e: Exception) {
-            throw StorageException("Error al eliminar: ${e.message}", e)
+            throw StorageException("Error al eliminar la clave [$key]: ${e.message}", e)
         }
     }
 
-    actual suspend fun clear() = withContext(Dispatchers.IO) {
+    /**
+     * Borra absolutamente todos los datos guardados en este storage.
+     */
+    override suspend fun clear() = withContext(Dispatchers.IO) {
         try {
             sharedPreferences.edit().clear().apply()
         } catch (e: Exception) {
-            throw StorageException("Error al limpiar: ${e.message}", e)
+            throw StorageException("Error al limpiar el almacenamiento: ${e.message}", e)
         }
     }
 }
 
 /**
- * Excepción personalizada para errores de storage.
+ * Excepción personalizada para manejar errores específicos de almacenamiento.
  */
 class StorageException(message: String, cause: Throwable? = null) : Exception(message, cause)

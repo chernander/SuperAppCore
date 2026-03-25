@@ -8,7 +8,9 @@ package chr.liverpool.superappcore.core.storage
  * - iOS: Keychain
  * - Web: LocalStorage cifrado (futuro)
  */
-expect class SecureStorage {
+expect fun createSecureStorage(): SecureStorage
+
+interface SecureStorage{
     /**
      * Guarda un valor de forma segura.
      *

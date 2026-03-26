@@ -11,15 +11,14 @@ object Constants {
      * Estas keys son compatibles con el módulo Flutter de login.
      */
     object StorageKeys {
-        const val SESSION_JWT = "SESSION_JWT"
-        const val SESSION_EMAIL = "SESSION_EMAIL"
-        const val SESSION_PASSWORD = "SESSION_PASSWORD" // Temporal para POC
-        const val SESSION_USER_ID = "SESSION_USER_ID"
+        const val JWT_LOGIN = "jwt_login"
+        const val USER_EMAIL = "user_email"
+        const val USER_PASSWORD = "user_password" // Temporal para POC
 
         /**
          * Genera la key para el token de un módulo específico.
          */
-        fun moduleToken(moduleId: String) = "MODULE_TOKEN_$moduleId"
+        fun moduleToken(moduleName: String) = "module_token_$moduleName"
     }
 
     /**
